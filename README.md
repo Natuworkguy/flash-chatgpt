@@ -10,8 +10,8 @@ are picked like any other model:
 ```
 
 They also show in the web UI's model menu, can be a spark's model, and
-run sub-agents. Tools, images, thinking and streaming in the web UI all
-work.
+run sub-agents. Tools, images, thinking effort and streaming in the web
+UI all work.
 
 ## Install
 
@@ -78,8 +78,9 @@ minutes. Every name is the model's id: `@chatgpt/<id>`.
   so far goes into it as it was (messages, tool calls and their results,
   pictures), and one turn runs. When the model calls tools, they go back
   to Flash, which runs them and asks again with the results.
-- **Thinking** shows where Flash shows a model's thinking, as the
-  model's summary of it.
+- **Thinking** is not shown. The model thinks as hard as asked, but its
+  written summary is left out, so Flash's loader stays as it is while
+  it works.
 - Only Python's standard library is used, so nothing is installed into
   Flash.
 

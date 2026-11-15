@@ -538,7 +538,6 @@ class Out:
     def __init__(self, stream: bool) -> None:
         self.stream = stream
         self.content: list[str] = []
-        self.thinking: list[str] = []
         self.calls: list[dict] = []
         self.counts: dict = {}
 
@@ -549,19 +548,10 @@ class Out:
                 say({"message": {"role": "assistant", "content": piece},
                      "done": False})
 
-    def thought(self, piece: str) -> None:
-        if piece:
-            self.thinking.append(piece)
-            if self.stream:
-                say({"message": {"role": "assistant", "content": "",
-                                 "thinking": piece}, "done": False})
-
     def finish(self) -> None:
         message: dict = {"role": "assistant",
                          "content": "" if self.stream
                          else "".join(self.content)}
-        if self.thinking and not self.stream:
-            message["thinking"] = "".join(self.thinking)
         if self.calls:
             message["tool_calls"] = self.calls
         say({"message": message, "done": True, **self.counts})
@@ -618,9 +608,11 @@ def run_turn(server: AppServer, ask: dict, out: Out) -> None:
         server.call("thread/inject_items",
                     {"threadId": thread_id, "items": history})
 
+    # The model still reasons as hard as Flash asked; only the written
+    # summary of it is left out, so Flash's loader keeps turning on its
+    # own words instead of a thinking box taking its place.
     turn_params: dict = {"threadId": thread_id, "input": opening,
-                         "summary": "auto" if ask.get("think") is not False
-                         else "none"}
+                         "summary": "none"}
     effort = effort_for(ask, model)
     if effort:
         turn_params["effort"] = effort
@@ -680,9 +672,6 @@ def handle(server: AppServer, found: dict, out: Out, state: dict) -> None:
     elif method == "item/agentMessage/delta":
         state["streamed"].add(params.get("itemId"))
         _text(out, state, str(params.get("delta") or ""))
-    elif method in ("item/reasoning/summaryTextDelta",
-                    "item/reasoning/textDelta"):
-        out.thought(str(params.get("delta") or ""))
     elif method == "item/completed":
         item = params.get("item") or {}
         if item.get("type") == "agentMessage":

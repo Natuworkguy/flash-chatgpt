@@ -211,7 +211,7 @@ class TestAnswers:
         assert answers(capsys)[0]["message"]["content"] == (
             "Looking.\n\nFound it.")
 
-    def test_thinking_comes_through(self, codex, capsys):
+    def test_thinking_is_left_out(self, codex, capsys):
         codex(events=[
             {"method": "item/reasoning/summaryTextDelta", "params": {
                 "threadId": "t1", "turnId": "u1", "itemId": "r1",
@@ -220,7 +220,9 @@ class TestAnswers:
 
         run(ask([{"role": "user", "content": "hi"}]))
 
-        assert answers(capsys)[0]["message"]["thinking"] == "Weighing it."
+        said = answers(capsys)
+        assert all("thinking" not in a["message"] for a in said)
+        assert said[0]["message"]["content"] == "Yes."
 
     def test_a_failed_turn_is_an_error(self, codex):
         codex(events=[completed("failed", {"message": "it broke"})])
