@@ -1,7 +1,8 @@
 """ChatGPT and API-key models for Flash through codex app-server.
 
 Uses Codex's current authentication. API-key requests use API billing.
-ChatGPT logins retain the included-usage and plan checks.
+ChatGPT logins retain the included-usage and plan checks, unless the Use
+credits setting lets them go on with bought credits.
 Flash supplies the tools and handles their execution and approval.
 """
 
@@ -86,6 +87,13 @@ class CodexError(Exception):
 
 def setting(name: str) -> str:
     return os.environ.get(f"FLASH_SETTING_{name.upper()}", "").strip()
+
+
+def use_credits() -> bool:
+    """The Use credits switch: go on with bought credits once the plan's
+    included usage is used up."""
+
+    return setting("credits").lower() in ("1", "on", "yes", "true")
 
 
 def codex_program() -> str:
@@ -273,7 +281,7 @@ def check_plan(server: AppServer) -> dict:
         return account
     if account.get("type") != "chatgpt":
         raise CodexError(NOT_SIGNED_IN, 401)
-    if account.get("planType") in BILLED_BY_USE:
+    if account.get("planType") in BILLED_BY_USE and not use_credits():
         raise CodexError(BILLED_PLAN, 402)
 
     limits = server.call("account/rateLimits/read", {}) or {}
@@ -289,13 +297,35 @@ def check_plan(server: AppServer) -> dict:
     reached = any(isinstance(snap, dict) and snap.get("rateLimitReachedType")
                   for snap in snapshots)
     if allowed is False or (allowed is None and (full or reached)):
+        if use_credits():
+            if _has_credits(snapshots) is not False:
+                return account
+            raise CodexError(
+                "Your ChatGPT plan's included usage is used up and there are "
+                "no Codex credits left to go on with. Buy more, or pick "
+                "another model with /model meanwhile.", 402)
         resets = max((w.get("resetsAt") or 0 for w in full), default=0)
         raise CodexError(
             "Your ChatGPT plan's included usage is used up for now"
             f"{_when(resets) if resets else ''}. Flash does not go on with "
             "credits or anything billed, so these models are paused until "
-            "then. Pick another model with /model meanwhile.", 429)
+            "then. Turn on Use credits in this extension's settings to go on "
+            "with credits, or pick another model with /model meanwhile.", 429)
     return account
+
+
+def _has_credits(snapshots: list) -> bool | None:
+    """Whether Codex says there are credits to spend; None when it does
+    not say."""
+
+    for snap in snapshots:
+        credits = (snap or {}).get("credits") if isinstance(snap, dict) else None
+        if isinstance(credits, dict):
+            if credits.get("unlimited") or credits.get("hasCredits"):
+                return True
+            if credits.get("hasCredits") is False:
+                return False
+    return None
 
 
 # Models ----------------------------------------------------------------------
@@ -562,9 +592,14 @@ def _failure(turn: dict, said: str) -> CodexError:
     info = error.get("codexErrorInfo")
     message = str(error.get("message") or said or "The turn failed.")
     if info in ("usageLimitExceeded", "rateLimitExceeded"):
+        if use_credits():
+            return CodexError(
+                "Your ChatGPT plan's included usage and your Codex credits "
+                f"ran out during this answer. Codex said: {message}", 429)
         return CodexError(
             "Your ChatGPT plan's included usage ran out during this answer. "
-            "Flash does not go on with credits or anything billed. "
+            "Flash does not go on with credits or anything billed unless "
+            "Use credits is on in this extension's settings. "
             f"Codex said: {message}", 429)
     if info == "unauthorized":
         return CodexError("Codex's sign-in has expired. Run `codex login` "

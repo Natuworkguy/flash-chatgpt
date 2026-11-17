@@ -55,6 +55,12 @@ For ChatGPT logins, every request is checked before anything is sent:
 If the limit runs out in the middle of an answer, Flash says so and
 stops there.
 
+**Use credits.** To go on with Codex credits you have bought once the
+included usage is used up, turn on **Use credits** in the extension's
+settings (or `/extension set chatgpt credits on`). With it on, workspaces
+billed by use are let in too. If there are no credits left, the request
+is refused and says so. It is off by default.
+
 ## Models
 
 `/model` lists what your plan offers, as Codex lists them (the ones it

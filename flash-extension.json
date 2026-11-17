@@ -29,6 +29,13 @@
       "help": "How hard the model thinks. A reply Flash asks to think harder always goes as hard as the model does."
     },
     {
+      "id": "credits",
+      "label": "Use credits",
+      "type": "switch",
+      "default": false,
+      "help": "When your ChatGPT plan's included usage runs out, go on with the Codex credits you have bought instead of pausing. Off, credits are never spent here."
+    },
+    {
       "id": "codex",
       "label": "Codex program",
       "help": "Where the codex program is, if it is not on PATH."

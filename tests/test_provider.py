@@ -69,7 +69,7 @@ def codex(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_CODEX_LOG", str(log))
     monkeypatch.setattr(provider, "CACHE", tmp_path / "cache")
     monkeypatch.setattr(provider, "MORE_CALLS_SECONDS", 0.05)
-    for name in ("EFFORT", "CODEX"):
+    for name in ("EFFORT", "CODEX", "CREDITS"):
         monkeypatch.delenv(f"FLASH_SETTING_{name}", raising=False)
 
     def scenario(**given):
@@ -157,6 +157,41 @@ class TestOnThePlan:
         assert "credits" in caught.value.message
         assert "until" in caught.value.message
         assert not method(codex.sent(), "turn/start")
+
+    def test_used_up_with_credits_on_it_goes_on(self, codex, capsys,
+                                                 monkeypatch):
+        monkeypatch.setenv("FLASH_SETTING_CREDITS", "1")
+        codex(limits={"ordinaryUsageAllowed": False, "rateLimits": {
+            "credits": {"hasCredits": True, "unlimited": False},
+            "primary": {"usedPercent": 100}}},
+            events=[message_done("Hello."), completed()])
+
+        run(ask([{"role": "user", "content": "hi"}]))
+
+        assert answers(capsys)[0]["message"]["content"] == "Hello."
+        assert method(codex.sent(), "turn/start")
+
+    def test_credits_on_but_none_left_is_refused(self, codex, monkeypatch):
+        monkeypatch.setenv("FLASH_SETTING_CREDITS", "1")
+        codex(limits={"ordinaryUsageAllowed": False, "rateLimits": {
+            "credits": {"hasCredits": False, "unlimited": False}}})
+
+        with pytest.raises(provider.CodexError) as caught:
+            run(ask([{"role": "user", "content": "hi"}]))
+
+        assert "no Codex credits left" in caught.value.message
+        assert not method(codex.sent(), "turn/start")
+
+    def test_credits_on_lets_a_plan_billed_by_use_in(self, codex, capsys,
+                                                     monkeypatch):
+        monkeypatch.setenv("FLASH_SETTING_CREDITS", "1")
+        codex(account={**CHATGPT,
+                       "planType": "self_serve_business_usage_based"},
+              events=[message_done("Hello."), completed()])
+
+        run(ask([{"role": "user", "content": "hi"}]))
+
+        assert answers(capsys)[0]["message"]["content"] == "Hello."
 
     def test_a_full_window_counts_when_codex_cannot_say(self, codex):
         codex(limits={"ordinaryUsageAllowed": None, "rateLimits": {
