@@ -54,13 +54,15 @@ CONTINUE = (f"{NOTE} The results of the tools you called are above. Carry "
             "on from them.")
 
 NO_CODEX = (
-    "Codex is not installed. Install it (npm install -g @openai/codex, or "
-    "brew install codex), run `codex login` and sign in with your ChatGPT "
-    "account, then try again. If it is installed somewhere Flash cannot "
-    "see, set its path in this extension's settings (Codex program)."
+    "Codex is not installed. Press Log in in this extension's settings to "
+    "install it and sign in, or install it yourself (npm install -g "
+    "@openai/codex, or brew install codex) and run `codex login`. If it is "
+    "installed somewhere Flash cannot see, set its path in this "
+    "extension's settings (Codex program)."
 )
 NOT_SIGNED_IN = (
-    "Codex is not signed in. Run `codex login` to sign in with ChatGPT "
+    "Codex is not signed in. Press Log in in this extension's settings, or "
+    "run `codex login`, to sign in with ChatGPT "
     "or configure an API key."
 )
 BILLED_PLAN = (
@@ -108,10 +110,28 @@ def codex_program() -> str:
             return found
         raise CodexError(f"There is no codex program at {given}. "
                          + NO_CODEX, 404)
-    found = shutil.which("codex")
+    found = shutil.which("codex") or shutil.which(
+        "codex", path=os.pathsep.join(str(p) for p in program_places()))
     if not found:
         raise CodexError(NO_CODEX, 404)
     return found
+
+
+def program_places() -> list[Path]:
+    """Where npm, Homebrew and the like put programs, off PATH when
+    Flash runs as an app opened from the Finder."""
+
+    home = Path.home()
+    places = [Path("/opt/homebrew/bin"), Path("/usr/local/bin"),
+              home / ".local" / "bin", home / ".npm-global" / "bin",
+              home / ".bun" / "bin", home / ".volta" / "bin"]
+    places += sorted((home / ".nvm" / "versions" / "node").glob("*/bin"),
+                     reverse=True)
+    if os.name == "nt":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            places.append(Path(appdata) / "npm")
+    return places
 
 
 # Talking to codex app-server -------------------------------------------------

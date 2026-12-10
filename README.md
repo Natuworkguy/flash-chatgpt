@@ -29,6 +29,12 @@ Then, in Flash:
 /extension install github@Natuworkguy/flash-chatgpt
 ```
 
+Or skip the two commands above: install the extension, then press
+**Log in** in its settings (or `/extension press chatgpt login` in the
+terminal). It installs Codex with Homebrew or npm if it is not there,
+then opens your browser to sign in with ChatGPT. It needs a Flash new
+enough to show buttons in an extension's settings.
+
 Or from a folder, to try it out: `/extension install path@/path/to/flash-chatgpt`.
 
 If `codex` is installed somewhere that is not on your PATH, set where it
@@ -71,6 +77,7 @@ minutes. Every name is the model's id: `@chatgpt/<id>`.
 
 | Setting | Meaning |
 | --- | --- |
+| Log in | A button: installs Codex if it is missing, then signs you in. |
 | Effort | How hard the model thinks: `model default`, `low`, `medium`, `high` or `xhigh`. A reply Flash asks to think harder (Think harder, or Flash deciding a message needs it) goes as hard as the model does. |
 | Codex program | Where `codex` is, if it is not on your PATH. |
 

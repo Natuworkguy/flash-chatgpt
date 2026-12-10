@@ -15,6 +15,18 @@
   ],
   "settings": [
     {
+      "id": "login",
+      "label": "Sign in",
+      "type": "button",
+      "button": "Log in",
+      "run": [
+        "python",
+        "./login.py"
+      ],
+      "timeout": 600,
+      "help": "Installs Codex if it is not there, then signs you in with ChatGPT in your browser."
+    },
+    {
       "id": "effort",
       "label": "Effort",
       "type": "select",
