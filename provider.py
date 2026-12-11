@@ -369,14 +369,19 @@ def efforts_of(model: dict | None) -> list[str]:
             if isinstance(e, dict) and e.get("reasoningEffort")]
 
 
-def shown(model: dict) -> dict:
+def shown(model: dict, paused: str = "") -> dict:
     capabilities = ["completion", "tools"]
     if "image" in (model.get("inputModalities") or ["text", "image"]):
         capabilities.append("vision")
     if efforts_of(model):
         capabilities.append("thinking")
-    return {"name": model.get("id") or model.get("model"),
-            "capabilities": capabilities}
+    found = {"name": model.get("id") or model.get("model"),
+             "capabilities": capabilities}
+    if paused:
+        # Still listed, so the menu has them, marked with why they can't
+        # answer now.
+        found.update(available=False, why=paused)
+    return found
 
 
 def _cached() -> list[dict] | None:
@@ -407,13 +412,23 @@ def models(argv: list[str] | None = None) -> None:
         say({"models": [shown(m) for m in cached]})
         return
     server = start(argv)
+    paused = ""
     try:
-        check_plan(server)
+        try:
+            check_plan(server)
+        except CodexError as exc:
+            # Signed in but out of usage, or on a plan billed by use: the
+            # models are still listed, only paused. Not signed in, there is
+            # nothing to list.
+            if exc.status == 401:
+                raise
+            paused = exc.message
         found = list_models(server)
     finally:
         server.close()
-    _keep(found)
-    say({"models": [shown(m) for m in found]})
+    if not paused:
+        _keep(found)
+    say({"models": [shown(m, paused) for m in found]})
 
 
 def find(found: list[dict], name: str) -> dict | None:

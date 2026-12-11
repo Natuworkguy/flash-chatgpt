@@ -409,6 +409,20 @@ class TestModels:
 
         assert answers(capsys)[0]["models"][0]["name"] == "gpt-big"
 
+    def test_used_up_still_lists_them_paused(self, codex, capsys):
+        codex(limits={"ordinaryUsageAllowed": False, "rateLimits": {}})
+
+        provider.models(argv=[sys.executable, FAKE])
+
+        [model] = answers(capsys)[0]["models"]
+        assert model["name"] == "gpt-big"
+        assert model["available"] is False
+        assert "used up" in model["why"]
+        # Not kept: the next look asks again, and finds them back.
+        codex()
+        provider.models(argv=[sys.executable, FAKE])
+        assert "available" not in answers(capsys)[0]["models"][0]
+
     def test_listing_requires_authentication(self, codex):
         codex(account=None)
 
