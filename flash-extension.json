@@ -1,7 +1,7 @@
 {
   "name": "chatgpt",
   "description": "Models through Codex, using ChatGPT or API-key authentication",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "providers": [
     {
       "name": "chatgpt",
@@ -52,5 +52,33 @@
       "label": "Codex program",
       "help": "Where the codex program is, if it is not on PATH."
     }
-  ]
+  ],
+  "ui": {
+    "dropdowns": [
+      {
+        "setting": "effort",
+        "label": "Effort",
+        "icon": "gauge",
+        "style": "slider",
+        "apart": [
+          "model default"
+        ],
+        "when_model": "@chatgpt/",
+        "labels": {
+          "model default": "Default",
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High",
+          "xhigh": "Extra high"
+        },
+        "about": {
+          "model default": "Whatever the model does by itself.",
+          "low": "Quick answers with a little thinking.",
+          "medium": "A balance of speed and care.",
+          "high": "Thinks it through. Slower.",
+          "xhigh": "As hard as it goes. Slowest, and uses the most."
+        }
+      }
+    ]
+  }
 }

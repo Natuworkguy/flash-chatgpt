@@ -78,7 +78,7 @@ minutes. Every name is the model's id: `@chatgpt/<id>`.
 | Setting | Meaning |
 | --- | --- |
 | Log in | A button: installs Codex if it is missing, then signs you in. |
-| Effort | How hard the model thinks: `model default`, `low`, `medium`, `high` or `xhigh`. A reply Flash asks to think harder (Think harder, or Flash deciding a message needs it) goes as hard as the model does. |
+| Effort | How hard the model thinks: `model default`, `low`, `medium`, `high` or `xhigh`. While a `@chatgpt` model is in use it is a slider in Flash's message box, beside the model, with Default as a chip above it. A reply Flash asks to think harder (Think harder, or Flash deciding a message needs it) goes as hard as the model does. |
 | Codex program | Where `codex` is, if it is not on your PATH. |
 
 ## How it works
