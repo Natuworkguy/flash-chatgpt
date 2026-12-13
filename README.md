@@ -83,10 +83,12 @@ minutes. Every name is the model's id: `@chatgpt/<id>`.
 
 ## How it works
 
-- **Flash's tools are the only tools.** Codex's own shell and file
-  editing are switched off for these threads. Everything the model does
-  goes through Flash's tools, and Flash asks before running anything as
-  it always does.
+- **Flash's tools are the only tools.** This extension starts Codex with
+  its apps and plugins disabled, overrides every configured MCP server to
+  disabled for the thread, then checks that no Codex-side tools remain
+  before the model gets the request. If isolation cannot be verified, it
+  stops instead of sending the turn. Everything the model does goes through
+  Flash's tools, and Flash asks before running anything as it always does.
 - **Each request is a fresh thread that is not kept.** The conversation
   so far goes into it as it was (messages, tool calls and their results,
   pictures), and one turn runs. When the model calls tools, they go back

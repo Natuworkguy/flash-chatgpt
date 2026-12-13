@@ -274,13 +274,28 @@ class TestTools:
         "parameters": {"type": "object", "properties": {
             "path": {"type": "string"}}, "required": ["path"]}}}]
 
+    def test_codex_starts_without_apps_plugins_or_mcp(self, monkeypatch):
+        monkeypatch.setattr(provider, "codex_program", lambda: "/codex")
+
+        assert provider.isolated_server_args() == [
+            "/codex", "app-server", "--disable", "plugins", "--disable",
+            "apps", "-c", "mcp_servers={}"]
+
     def test_flash_tools_are_the_only_ones(self, codex, capsys):
-        codex(events=[message_done("Ok."), completed()])
+        codex(
+            events=[message_done("Ok."), completed()],
+            configured_mcp_servers={"node_repl": {}, "custom": {}},
+        )
 
         run(ask([{"role": "user", "content": "hi"}], tools=self.TOOLS))
 
         [start] = method(codex.sent(), "thread/start")
         params = start["params"]
+        assert params["config"] == {"mcp_servers": {
+            "node_repl": {"enabled": False},
+            "custom": {"enabled": False}}}
+        assert method(codex.sent(), "mcpServerStatus/list")
+        assert method(codex.sent(), "app/list")
         assert params["environments"] == []
         assert params["approvalPolicy"] == "never"
         assert params["ephemeral"] is True
@@ -289,6 +304,24 @@ class TestTools:
             "inputSchema": self.TOOLS[0]["function"]["parameters"]}]
         [init] = method(codex.sent(), "initialize")
         assert init["params"]["capabilities"]["experimentalApi"] is True
+
+    def test_external_codex_tools_fail_closed(self, codex, capsys):
+        codex(mcp_servers=[{
+            "name": "node_repl", "tools": {
+                "js": {"name": "js"}}}])
+
+        with pytest.raises(provider.CodexError, match="connector tools"):
+            run(ask([{"role": "user", "content": "hi"}]))
+
+        assert not method(codex.sent(), "turn/start")
+
+    def test_codex_apps_fail_closed(self, codex, capsys):
+        codex(apps=[{"id": "codex-app-tools"}])
+
+        with pytest.raises(provider.CodexError, match="apps"):
+            run(ask([{"role": "user", "content": "hi"}]))
+
+        assert not method(codex.sent(), "turn/start")
 
     def test_a_tool_call_goes_back_to_flash(self, codex, capsys):
         codex(events=[delta("Reading."), tool_call("read", {"path": "a.txt"}),

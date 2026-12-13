@@ -117,6 +117,56 @@ def codex_program() -> str:
     return found
 
 
+def isolated_server_args(argv: list[str] | None = None) -> list[str]:
+    """Start app-server without the user's configured tools and connectors."""
+
+    command = list(argv) if argv is not None else [codex_program(), "app-server"]
+    if argv is None:
+        command += ["--disable", "plugins", "--disable", "apps",
+                    "-c", "mcp_servers={}"]
+    return command
+
+
+def external_mcp_config(server: "AppServer") -> dict:
+    """Disable every MCP server from Codex's effective configuration."""
+
+    config = server.call("config/read", {"includeLayers": False}) or {}
+    names = (config.get("config") or {}).get("mcp_servers") or {}
+    if not isinstance(names, dict):
+        return {}
+    return {"mcp_servers": {name: {"enabled": False} for name in names}}
+
+
+def require_flash_tools_only(server: "AppServer", thread_id: str) -> None:
+    """Fail closed if Codex still exposes any of its own tools or apps."""
+
+    cursor = None
+    while True:
+        status = server.call("mcpServerStatus/list", {
+            "threadId": thread_id, "detail": "toolsAndAuthOnly",
+            "cursor": cursor}) or {}
+        if any(isinstance(item, dict) and item.get("tools")
+               for item in status.get("data") or []):
+            raise CodexError(
+                "Codex exposed its own connector tools despite isolation; "
+                "Flash stopped before sending the request.")
+        cursor = status.get("nextCursor")
+        if not cursor:
+            break
+
+    cursor = None
+    while True:
+        apps = server.call("app/list", {
+            "threadId": thread_id, "cursor": cursor}) or {}
+        if apps.get("data"):
+            raise CodexError(
+                "Codex exposed its own apps despite isolation; Flash stopped "
+                "before sending the request.")
+        cursor = apps.get("nextCursor")
+        if not cursor:
+            break
+
+
 def program_places() -> list[Path]:
     """Where npm, Homebrew and the like put programs, off PATH when
     Flash runs as an app opened from the Finder."""
@@ -142,7 +192,7 @@ class AppServer:
     a message a line, without the "jsonrpc" field."""
 
     def __init__(self, argv: list[str] | None = None) -> None:
-        argv = argv or [codex_program(), "app-server"]
+        argv = isolated_server_args(argv)
         try:
             self.process = subprocess.Popen(  # nosec B603 -- codex itself
                 argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -667,6 +717,9 @@ def run_turn(server: AppServer, ask: dict, out: Out) -> None:
         "sandbox": "read-only",
         "environments": [],
         "dynamicTools": dynamic_tools(ask.get("tools")),
+        # Codex app-server still reads the user's global configuration. Do
+        # not let its MCP servers, apps, or plugins accompany Flash's tools.
+        "config": external_mcp_config(server),
     }
     params["baseInstructions"] = "\n\n".join(
         part for part in (instructions, TOOL_ENVIRONMENT) if part)
@@ -674,6 +727,7 @@ def run_turn(server: AppServer, ask: dict, out: Out) -> None:
     thread_id = thread.get("id")
     if not thread_id:
         raise CodexError("Codex did not start a thread.")
+    require_flash_tools_only(server, thread_id)
     if history:
         server.call("thread/inject_items",
                     {"threadId": thread_id, "items": history})

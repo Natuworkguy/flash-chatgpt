@@ -38,6 +38,10 @@ for line in sys.stdin:
         continue  # a notification, or an answer to a request of ours
     answer = {
         "initialize": {"userAgent": "fake", "codexHome": "/tmp"},
+        "mcpServerStatus/list": {"data": scenario.get("mcp_servers") or []},
+        "config/read": {"config": {"mcp_servers":
+                                  scenario.get("configured_mcp_servers") or {}}},
+        "app/list": {"data": scenario.get("apps") or []},
         "account/read": {"account": scenario.get("account"),
                          "requiresOpenaiAuth": True},
         "account/rateLimits/read": scenario.get("limits") or {
