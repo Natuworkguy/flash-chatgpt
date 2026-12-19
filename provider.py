@@ -1,6 +1,7 @@
 """ChatGPT and API-key models for Flash through codex app-server.
 
-Uses Codex's current authentication. API-key requests use API billing.
+Uses the selected account, or Codex's current authentication by default.
+API-key requests use API billing.
 ChatGPT logins retain the included-usage and plan checks, unless the Use
 credits setting lets them go on with bought credits.
 Flash supplies the tools and handles their execution and approval.
@@ -12,6 +13,7 @@ import base64
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess  # nosec B404 -- codex app-server, the program this speaks to
 import sys
@@ -21,7 +23,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.1.0"
+VERSION = "0.3.0"
 HERE = Path(os.environ.get("FLASH_EXTENSION_DIR") or Path(__file__).parent)
 CACHE = HERE / ".cache"
 MODELS_TTL = 600
@@ -89,6 +91,68 @@ class CodexError(Exception):
 
 def setting(name: str) -> str:
     return os.environ.get(f"FLASH_SETTING_{name.upper()}", "").strip()
+
+
+ACCOUNT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+FILE_AUTH = 'cli_auth_credentials_store="file"'
+AUTH_OVERRIDES = (
+    "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_API_KEY",
+    "OPENAI_BASE_URL", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID",
+)
+
+
+def account_name() -> str:
+    """The active account, empty for the original Codex login."""
+
+    name = setting("account").lower()
+    if name in ("", "default"):
+        return ""
+    if not ACCOUNT_NAME.fullmatch(name):
+        raise CodexError("Use 1 to 32 letters, digits, hyphens or underscores "
+                         "for Account, starting with a letter or digit.", 400)
+    return name
+
+
+def accounts_dir() -> Path:
+    return Path.home() / ".flash" / "chatgpt-accounts"
+
+
+def account_home(name: str) -> Path:
+    # Prefixing also avoids reserved Windows names such as CON or AUX.
+    return accounts_dir() / f"account-{name}"
+
+
+def _secure_account_home(name: str) -> Path:
+    home = account_home(name)
+    try:
+        for folder in (home.parent, home):
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if folder.is_symlink() or not folder.is_dir():
+                raise OSError("Not a private directory")
+            if os.name != "nt":
+                folder.chmod(0o700)
+        if (home / "auth.json").is_symlink():
+            raise OSError("Not a private credentials file")
+    except OSError:
+        raise CodexError(
+            f"Cannot use the local Codex files for account '{name}'. "
+            "Check its directory permissions.", 500) from None
+    return home
+
+
+def account_command(
+    command: list[str], name: str,
+) -> tuple[list[str], dict[str, str] | None]:
+    """Use Codex's own login and refresh in an isolated Codex home."""
+
+    if not name:
+        return command, None
+    home = _secure_account_home(name)
+    env = dict(os.environ)
+    for key in AUTH_OVERRIDES:
+        env.pop(key, None)
+    env["CODEX_HOME"] = str(home)
+    return [command[0], "-c", FILE_AUTH, *command[1:]], env
 
 
 def use_credits() -> bool:
@@ -191,13 +255,14 @@ class AppServer:
     """`codex app-server`, spoken to over its stdin and stdout: JSON-RPC,
     a message a line, without the "jsonrpc" field."""
 
-    def __init__(self, argv: list[str] | None = None) -> None:
-        argv = isolated_server_args(argv)
+    def __init__(self, argv: list[str] | None = None, name: str = "") -> None:
+        argv, env = account_command(isolated_server_args(argv), name)
+        self.account_name = name
         try:
             self.process = subprocess.Popen(  # nosec B603 -- codex itself
                 argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE, text=True, encoding="utf-8",
-                errors="replace", bufsize=1,
+                errors="replace", bufsize=1, env=env,
             )
         except OSError as exc:
             raise CodexError(f"Could not start Codex: {exc}", 500) from None
@@ -318,8 +383,8 @@ def decline(server: AppServer, found: dict) -> None:
         server.refuse(found["id"], f"{method} is not something Flash does.")
 
 
-def start(argv: list[str] | None = None) -> AppServer:
-    server = AppServer(argv)
+def start(argv: list[str] | None = None, name: str = "") -> AppServer:
+    server = AppServer(argv, name)
     server.call("initialize", {
         "clientInfo": {"name": "flash", "title": "Flash",
                        "version": VERSION},
@@ -350,7 +415,12 @@ def check_plan(server: AppServer) -> dict:
     if account.get("type") == "apiKey":
         return account
     if account.get("type") != "chatgpt":
-        raise CodexError(NOT_SIGNED_IN, 401)
+        message = NOT_SIGNED_IN
+        if server.account_name:
+            message = (f"ChatGPT account '{server.account_name}' is not signed "
+                       "in. Press Log in for this account, or explicitly "
+                       "select a different Account in the extension settings.")
+        raise CodexError(message, 401)
     if account.get("planType") in BILLED_BY_USE and not use_credits():
         raise CodexError(BILLED_PLAN, 402)
 
@@ -434,9 +504,18 @@ def shown(model: dict, paused: str = "") -> dict:
     return found
 
 
-def _cached() -> list[dict] | None:
+def model_cache(name: str) -> Path:
+    if name:
+        # The paid-credits setting changes whether a model can be shown as
+        # available on some plans; don't use the other setting's result.
+        file = "models-credits.json" if use_credits() else "models.json"
+        return account_home(name) / file
+    return CACHE / "models.json"
+
+
+def _cached(path: Path) -> list[dict] | None:
     try:
-        kept = json.loads((CACHE / "models.json").read_text(encoding="utf-8"))
+        kept = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(kept, dict) or not isinstance(kept.get("models"), list):
@@ -446,10 +525,10 @@ def _cached() -> list[dict] | None:
     return kept["models"]
 
 
-def _keep(models: list[dict]) -> None:
+def _keep(path: Path, models: list[dict]) -> None:
     try:
-        CACHE.mkdir(parents=True, exist_ok=True)
-        (CACHE / "models.json").write_text(
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
             json.dumps({"at": time.time(), "models": models}),
             encoding="utf-8")
     except OSError:
@@ -457,11 +536,16 @@ def _keep(models: list[dict]) -> None:
 
 
 def models(argv: list[str] | None = None) -> None:
-    cached = _cached()
+    name = account_name()
+    path = model_cache(name)
+    if name:
+        _secure_account_home(name)
+    cached = (None if name and not (path.parent / "auth.json").is_file()
+              else _cached(path))
     if cached is not None:
         say({"models": [shown(m) for m in cached]})
         return
-    server = start(argv)
+    server = start(argv, name)
     paused = ""
     try:
         try:
@@ -477,7 +561,7 @@ def models(argv: list[str] | None = None) -> None:
     finally:
         server.close()
     if not paused:
-        _keep(found)
+        _keep(path, found)
     say({"models": [shown(m, paused) for m in found]})
 
 
@@ -828,7 +912,7 @@ def _text(out: Out, state: dict, piece: str) -> None:
 
 def chat(ask: dict, argv: list[str] | None = None) -> None:
     out = Out(bool(ask.get("stream")))
-    server = start(argv)
+    server = start(argv, account_name())
     try:
         check_plan(server)
         run_turn(server, ask, out)

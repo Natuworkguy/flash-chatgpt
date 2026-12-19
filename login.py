@@ -22,11 +22,11 @@ def say(text: str) -> None:
     print(text, flush=True)
 
 
-def run(argv: list[str]) -> int:
+def run(argv: list[str], *, env: dict[str, str] | None = None) -> int:
     say("$ " + " ".join(argv))
     try:
         return subprocess.run(argv, check=False,  # nosec B603
-                              stdin=subprocess.DEVNULL).returncode
+                              stdin=subprocess.DEVNULL, env=env).returncode
     except OSError as exc:
         say(f"Could not run {argv[0]}: {exc}")
         return 1
@@ -62,10 +62,11 @@ def install() -> str | None:
     return None
 
 
-def signed_in(codex: str) -> bool:
+def signed_in(codex: str, name: str = "") -> bool:
+    command, env = provider.account_command([codex, "login", "status"], name)
     try:
         done = subprocess.run(  # nosec B603
-            [codex, "login", "status"], capture_output=True, text=True,
+            command, capture_output=True, text=True, env=env,
             timeout=30, check=False, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -74,7 +75,28 @@ def signed_in(codex: str) -> bool:
         and "not logged in" not in said
 
 
+def list_accounts() -> int:
+    active = provider.account_name()
+    names = ["default"]
+    root = provider.accounts_dir()
+    if root.is_dir() and not root.is_symlink():
+        for folder in sorted(root.glob("account-*")):
+            name = folder.name.removeprefix("account-")
+            auth = folder / "auth.json"
+            if (name != "default" and provider.ACCOUNT_NAME.fullmatch(name)
+                    and not folder.is_symlink()
+                    and auth.is_file() and not auth.is_symlink()):
+                names.append(name)
+    say("Saved accounts (default uses your normal Codex login):")
+    for name in names:
+        say(f"{name} (selected)" if name == (active or "default") else name)
+    if active and active not in names:
+        say(f"{active} is selected but has no saved login. Press Log in.")
+    return 0
+
+
 def main() -> int:
+    name = provider.account_name()
     codex = find()
     if codex:
         say(f"Codex is installed at {codex}.")
@@ -87,13 +109,23 @@ def main() -> int:
                 "then press Log in again.")
             return 1
         say(f"Installed Codex at {codex}.")
-    if signed_in(codex):
+    if name:
+        say(f"Selected account: {name}. Choose the intended ChatGPT account "
+            "in your browser if it asks.")
+    if signed_in(codex, name):
         say("Codex is already signed in. Nothing more to do.")
         return 0
     say("Signing in. Your browser opens to sign in; this waits until you "
         "finish there.")
-    code = run([codex, "login"])
-    if code == 0 and signed_in(codex):
+    command, env = provider.account_command([codex, "login"], name)
+    code = run(command, env=env)
+    if code == 0 and signed_in(codex, name):
+        if name:
+            for file in ("models.json", "models-credits.json"):
+                try:
+                    (provider.account_home(name) / file).unlink(missing_ok=True)
+                except OSError:
+                    pass
         say("Signed in. The models show in Flash's model picker.")
         return 0
     say("Not signed in yet. Press Log in to try again.")
@@ -101,4 +133,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(list_accounts() if sys.argv[1:] == ["--list"] else main())
+    except provider.CodexError as exc:
+        say(exc.message)
+        sys.exit(1)

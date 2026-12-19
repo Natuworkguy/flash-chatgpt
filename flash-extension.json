@@ -1,7 +1,7 @@
 {
   "name": "chatgpt",
   "description": "Models through Codex, using ChatGPT or API-key authentication",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "icon": "icon.svg",
   "providers": [
     {
@@ -16,6 +16,13 @@
   ],
   "settings": [
     {
+      "id": "account",
+      "label": "Account",
+      "type": "text",
+      "max": 32,
+      "help": "Leave blank or enter default to keep your normal Codex login. To add an account, enter a short name (such as work), save it, then press Log in. Enter a saved name to switch. This setting applies to new requests."
+    },
+    {
       "id": "login",
       "label": "Sign in",
       "type": "button",
@@ -25,7 +32,19 @@
         "./login.py"
       ],
       "timeout": 600,
-      "help": "Installs Codex if it is not there, then signs you in with ChatGPT in your browser."
+      "help": "Installs Codex if needed and opens ChatGPT sign-in for the selected account."
+    },
+    {
+      "id": "accounts",
+      "label": "Saved accounts",
+      "type": "button",
+      "button": "List accounts",
+      "run": [
+        "python",
+        "./login.py",
+        "--list"
+      ],
+      "help": "Shows local account names. Enter a name in Account to switch to it."
     },
     {
       "id": "effort",

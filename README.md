@@ -1,7 +1,7 @@
 # ChatGPT for Flash
 
 A [Flash](https://github.com/Natuworkguy/Flash) extension that adds
-ChatGPT's models as a model provider, **using Codex’s current login**. ChatGPT logins use included plan usage;
+ChatGPT's models as a model provider, **using an account you sign in to with Codex**. ChatGPT logins use included plan usage;
 API-key logins use API billing. Once it is installed, they
 are picked like any other model:
 
@@ -45,6 +45,39 @@ on chatgpt, then **Codex program**. In the terminal:
 /extension set chatgpt codex /path/to/codex
 ```
 
+## Multiple accounts
+
+In Flash, open **Extensions → chatgpt → Settings**.
+
+1. Enter a short name such as `work` in **Account**, then save it.
+2. Press **Log in**. In your browser, choose the ChatGPT account you want
+   for that name. If the browser signs in with the account it already has
+   open, choose the other account on the sign-in page.
+3. To switch, save another account name. Use **List accounts** to see
+   saved names. Clear **Account** or enter `default` to return to your
+   original Codex login; you do not have to sign in again.
+
+From the terminal:
+
+```text
+/extension set chatgpt account work
+/extension press chatgpt login
+/extension press chatgpt accounts
+/extension set chatgpt account default
+```
+
+Names are case-insensitive and accept letters, digits, hyphens, and
+underscores (up to 32 characters, starting with a letter or digit).
+Flash takes the selected account for each new request. It never tries
+another account if sign-in fails or usage runs out. Switching accounts
+does **not** start a new chat: start one yourself if the new account
+shouldn't receive the history of the previous conversation.
+
+Codex handles each named profile's sign-in and token refresh in its own
+local directory under `~/.flash/chatgpt-accounts/`, using Codex's file
+credential storage. An existing Codex login and its config are untouched.
+Don't share or copy these directories: they may contain active credentials.
+
 ## Authentication and billing
 
 API-key logins are accepted and use API billing. No ChatGPT plan or
@@ -77,7 +110,9 @@ minutes. Every name is the model's id: `@chatgpt/<id>`.
 
 | Setting | Meaning |
 | --- | --- |
-| Log in | A button: installs Codex if it is missing, then signs you in. |
+| Account | The named account to use. Blank or `default` uses your original Codex login. |
+| Log in | Installs Codex if needed, then signs in to the selected account. |
+| Saved accounts | Lists local account names and marks the selected one. |
 | Effort | How hard the model thinks: `model default`, `low`, `medium`, `high` or `xhigh`. While a `@chatgpt` model is in use it is a slider in Flash's message box, beside the model, with Default as a chip above it. A reply Flash asks to think harder (Think harder, or Flash deciding a message needs it) goes as hard as the model does. |
 | Codex program | Where `codex` is, if it is not on your PATH. |
 
