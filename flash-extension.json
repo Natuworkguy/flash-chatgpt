@@ -1,12 +1,12 @@
 {
   "name": "chatgpt",
-  "description": "Models through Codex, using ChatGPT or API-key authentication",
-  "version": "0.3.0",
+  "description": "ChatGPT plan through the official direct Responses API or Codex",
+  "version": "0.4.0",
   "icon": "icon.svg",
   "providers": [
     {
       "name": "chatgpt",
-      "description": "Models through Codex, using ChatGPT or API-key authentication",
+      "description": "ChatGPT plan through the official direct Responses API or Codex",
       "run": [
         "python",
         "./provider.py"
@@ -16,23 +16,75 @@
   ],
   "settings": [
     {
+      "id": "backend",
+      "type": "select",
+      "label": "Backend",
+      "options": [
+        "Codex",
+        "ChatGPT plan (direct)"
+      ],
+      "default": "Codex",
+      "help": "Direct uses approved ChatGPT plan access through the public Responses API, without Codex. Codex keeps the existing login. Direct eligible requests use your ChatGPT plan or credits according to ChatGPT app limits; check Manage usage first."
+    },
+    {
       "id": "account",
       "label": "Account",
       "type": "text",
       "max": 32,
-      "help": "Leave blank or enter default to keep your normal Codex login. To add an account, enter a short name (such as work), save it, then press Log in. Enter a saved name to switch. This setting applies to new requests."
+      "help": "Select a saved account, or type a new short name and save it before signing in. Blank/default keeps the original Codex login when Codex is selected. No automatic account switching.",
+      "choices_run": [
+        "python",
+        "./list_accounts.py"
+      ],
+      "choices_custom": true
     },
     {
       "id": "login",
-      "label": "Sign in",
+      "label": "Codex sign-in",
       "type": "button",
-      "button": "Log in",
+      "button": "Log in with Codex",
       "run": [
         "python",
         "./login.py"
       ],
       "timeout": 600,
       "help": "Installs Codex if needed and opens ChatGPT sign-in for the selected account."
+    },
+    {
+      "id": "direct_login",
+      "label": "ChatGPT plan sign-in",
+      "type": "button",
+      "button": "Continue with ChatGPT",
+      "run": [
+        "python",
+        "./direct_login.py"
+      ],
+      "timeout": 600,
+      "help": "Official browser sign-in for the selected account. Eligible ChatGPT Plus/Pro plans only. No API key or Codex needed."
+    },
+    {
+      "id": "manage_usage",
+      "label": "ChatGPT plan usage",
+      "type": "button",
+      "button": "Manage usage",
+      "run": [
+        "python",
+        "./direct_login.py",
+        "--usage"
+      ],
+      "help": "Review shared plan usage and app credit limits in ChatGPT settings before using direct requests."
+    },
+    {
+      "id": "direct_logout",
+      "label": "Direct ChatGPT connection",
+      "type": "button",
+      "button": "Sign out",
+      "run": [
+        "python",
+        "./direct_login.py",
+        "--logout"
+      ],
+      "help": "Revoke the selected direct ChatGPT connection. Other saved connections and Codex sign-ins remain untouched."
     },
     {
       "id": "accounts",
@@ -44,7 +96,7 @@
         "./login.py",
         "--list"
       ],
-      "help": "Shows local account names. Enter a name in Account to switch to it."
+      "help": "Shows saved account profiles. Choose a profile in Account to switch."
     },
     {
       "id": "effort",
@@ -58,14 +110,14 @@
         "xhigh"
       ],
       "default": "model default",
-      "help": "How hard the model thinks. A reply Flash asks to think harder always goes as hard as the model does."
+      "help": "Codex reasoning effort. Direct ChatGPT plan uses its selected model's default reasoning."
     },
     {
       "id": "credits",
-      "label": "Use credits",
+      "label": "Use Codex credits",
       "type": "switch",
       "default": false,
-      "help": "When your ChatGPT plan's included usage runs out, go on with the Codex credits you have bought instead of pausing. Off, credits are never spent here."
+      "help": "For Codex only: allow bought credits after included usage runs out. Direct plan usage follows ChatGPT's app usage/credit settings; use Manage usage."
     },
     {
       "id": "codex",
@@ -99,6 +151,14 @@
           "xhigh": "As hard as it goes. Slowest, and uses the most."
         }
       }
-    ]
+    ],
+    "status": {
+      "run": [
+        "python",
+        "./usage_status.py"
+      ],
+      "every": 10,
+      "when_model": "@chatgpt/"
+    }
   }
 }

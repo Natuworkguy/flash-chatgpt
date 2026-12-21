@@ -23,7 +23,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 HERE = Path(os.environ.get("FLASH_EXTENSION_DIR") or Path(__file__).parent)
 CACHE = HERE / ".cache"
 MODELS_TTL = 600
@@ -923,14 +923,20 @@ def chat(ask: dict, argv: list[str] | None = None) -> None:
 
 def main() -> None:
     ask = json.load(sys.stdin)
+    import direct
+    import siwc
     try:
-        if ask.get("action") == "models":
+        if direct.selected() and ask.get("action") == "models":
+            direct.models()
+        elif direct.selected() and ask.get("action") == "chat":
+            direct.chat(ask)
+        elif ask.get("action") == "models":
             models()
         elif ask.get("action") == "chat":
             chat(ask)
         else:
             say({"error": f"unknown action {ask.get('action')!r}"})
-    except CodexError as exc:
+    except (CodexError, siwc.DirectError) as exc:
         say({"error": exc.message, "status": exc.status})
     except Exception as exc:  # noqa: BLE001 -- Flash wants JSON, not a trace
         say({"error": f"{type(exc).__name__}: {exc}"})

@@ -1,8 +1,11 @@
 # ChatGPT for Flash
 
 A [Flash](https://github.com/Natuworkguy/Flash) extension that adds
-ChatGPT's models as a model provider, **using an account you sign in to with Codex**. ChatGPT logins use included plan usage;
-API-key logins use API billing. Once it is installed, they
+ChatGPT's models as a model provider with two explicitly chosen backends:
+the official direct [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)
+Responses API, or the existing Codex backend. Direct plan usage requires an
+eligible ChatGPT Plus/Pro account and the user's consent. Codex also accepts
+API-key logins, which use API billing. Once it is installed, they
 are picked like any other model:
 
 ```text
@@ -13,7 +16,44 @@ They also show in the web UI's model menu, can be a spark's model, and
 run sub-agents. Tools, images, thinking effort and streaming in the web
 UI all work.
 
-## Install
+## Direct ChatGPT plan (without Codex)
+
+Install the extension, open **Extensions → chatgpt → Settings** on the
+computer running Flash, choose **ChatGPT plan (direct)** under Backend,
+choose an Account (or type a new name and save it), and click
+**Continue with ChatGPT**. OpenAI opens in that computer's browser to let
+you select an account/workspace and explicitly grant ChatGPT plan usage.
+No API key, Codex install, or separate registration is required.
+
+The signed-in connection is validated and saved separately under
+`~/.flash/chatgpt-direct/`; use distinct profile names for different
+accounts or workspaces. The saved account menu supports explicitly choosing
+one profile at a time. Do not share the directory. Existing Codex profiles
+are untouched. To revoke a direct connection, select its account and click
+**Sign out**. You can also disconnect Flash from ChatGPT settings.
+
+Direct requests use the selected account's model catalog and only the public
+`https://api.openai.com/v1/responses` endpoint, with `store: false` and
+streaming. Native Flash tools use client-side function calls; Flash still
+enforces all tool permissions. Direct mode has no Codex sandbox or built-in
+Codex tools. Other unsupported capabilities are reported, not silently
+retried with another backend. Direct mode uses the model's default reasoning.
+
+Eligible direct usage is governed by the selected ChatGPT plan and app
+limits, and may consume available credits according to the account's
+ChatGPT settings. Before use, click **Manage usage** to review or restrict
+app credit spending: https://chatgpt.com/settings/usage. The separate
+**Use Codex credits** switch applies only to Codex. Plus plan usage is
+shared across apps, not a new per-app allowance. If a request fails or
+the limit is reached, Flash never switches accounts, providers, or billing
+paths automatically.
+
+This direct integration is for local open-source Flash installations.
+OpenAI's [integration overview](https://developers.openai.com/siwc/token-sharing-open-source)
+describes separate access for paid/remotely hosted apps. This extension
+does not import ChatGPT conversations or API keys.
+
+## Install with Codex (existing backend)
 
 You need [Codex](https://github.com/openai/codex), signed in with ChatGPT or configured with an API key. This extension
 talks to the models through Codex.
@@ -49,7 +89,7 @@ on chatgpt, then **Codex program**. In the terminal:
 
 In Flash, open **Extensions → chatgpt → Settings**.
 
-1. Enter a short name such as `work` in **Account**, then save it.
+1. Select a saved name in **Account**, or type a new short name such as `work` and save it.
 2. Press **Log in**. In your browser, choose the ChatGPT account you want
    for that name. If the browser signs in with the account it already has
    open, choose the other account on the sign-in page.
@@ -131,8 +171,9 @@ minutes. Every name is the model's id: `@chatgpt/<id>`.
 - **Thinking** is not shown. The model thinks as hard as asked, but its
   written summary is left out, so Flash's loader stays as it is while
   it works.
-- Only Python's standard library is used, so nothing is installed into
-  Flash.
+- The Codex backend uses Python's standard library. Direct sign-in uses
+  the `cryptography` library already required by Flash to verify OpenAI's
+  signed ID tokens. Both use their own local credential stores.
 
 Flash's tools and keeping Codex's own out rely on parts of Codex's
 app-server that it still marks experimental, so a Codex update could
@@ -145,7 +186,8 @@ never counts these models as running on your own machine.
 python -m pytest
 ```
 
-The tests run against a stand-in for `codex app-server` and never reach
-OpenAI.
+Tests run against a stand-in for `codex app-server` and local OAuth and
+Responses fixtures. They never reach OpenAI. Actual browser consent and
+account-specific inference require a real eligible user's sign-in.
 
 MIT licensed. See [LICENSE](LICENSE).

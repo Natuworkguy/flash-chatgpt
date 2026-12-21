@@ -77,6 +77,12 @@ def signed_in(codex: str, name: str = "") -> bool:
 
 def list_accounts() -> int:
     active = provider.account_name()
+    if provider.setting("backend") == "ChatGPT plan (direct)":
+        from list_accounts import choices
+        say("Saved accounts and connections:")
+        for item in choices():
+            say(item["label"] + (" (selected)" if item["value"] == (active or "default") else ""))
+        return 0
     names = ["default"]
     root = provider.accounts_dir()
     if root.is_dir() and not root.is_symlink():
