@@ -12,13 +12,15 @@ import http.server
 import json
 import os
 import secrets
+import shutil
+import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-import webbrowser
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -32,6 +34,11 @@ SCOPES = "openid profile email offline_access resource.invoke chatgpt.tokens.use
 USAGE_SCOPE = "chatgpt.tokens.use.direct"
 DYNAMIC = "dynamic_agent_client"
 APP = "Flash"
+BROWSER_OPEN_SECONDS = 8
+AUTH_WAIT_SECONDS = 300
+AUTH_PROGRESS_SECONDS = 30
+BUSY_MESSAGE = ("This ChatGPT account is busy signing in or refreshing. "
+                "Finish the running sign-in, or wait for its timeout before trying again.")
 UNUSABLE = {"invalid_grant", "invalid_refresh_token", "token_expired",
             "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused"}
 
@@ -95,8 +102,13 @@ def write(path, data):
 
 
 @contextmanager
-def locked(folder):
-    """Serialize rotating refresh tokens across provider processes."""
+def locked(folder, wait=5):
+    """Serialize rotating credentials, without making other settings hang.
+
+    An interactive login holds this lock through the browser flow. A second
+    login or logout uses wait=0 and reports busy instead of waiting minutes.
+    Refreshes can wait briefly for another request's refresh to finish.
+    """
     file = folder / "session.lock"
     if file.is_symlink():
         raise DirectError("ChatGPT credential lock is not private.", 500)
@@ -107,19 +119,36 @@ def locked(folder):
             if os.fstat(handle.fileno()).st_size == 0:
                 handle.write(b"0")
                 handle.flush()
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+
+            def acquire():
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+
+            def release():
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
         else:
             import fcntl
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+
+            def acquire():
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            def release():
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+        end = time.monotonic() + max(0, wait)
+        while True:
+            try:
+                acquire()
+                break
+            except OSError:
+                if time.monotonic() >= end:
+                    raise DirectError(BUSY_MESSAGE, 409) from None
+                time.sleep(min(0.1, max(0, end - time.monotonic())))
         try:
             yield
         finally:
-            if os.name == "nt":
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            release()
 
 
 def host_id():
@@ -182,7 +211,8 @@ def request(url, form=None, body=None, token=None, stream=False):
         headers["Authorization"] = "Bearer " + token
     req = urllib.request.Request(url, data=data, headers=headers)
     try:
-        response = urllib.request.build_opener(NoRedirect()).open(req, timeout=120)
+        response = urllib.request.build_opener(NoRedirect()).open(
+            req, timeout=20 if url.startswith(ISSUER + "/") else 120)
         if stream:
             return response
         with response:
@@ -267,11 +297,41 @@ def authorization(registration, host, state, nonce, verifier, redirect, reconsen
     return AUTHORIZE + "?" + urllib.parse.urlencode(params)
 
 
+def open_browser(url):
+    """Launch the system browser without AppleScript or unbounded waiting."""
+    if sys.platform == "darwin":
+        command = ["/usr/bin/open", url]
+    elif os.name == "nt":
+        windows = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        command = [str(windows / "System32" / "rundll32.exe"),
+                   "url.dll,FileProtocolHandler", url]
+    else:
+        xdg = shutil.which("xdg-open")
+        gio = shutil.which("gio")
+        if xdg:
+            command = [xdg, url]
+        elif gio:
+            command = [gio, "open", url]
+        else:
+            return False
+    try:
+        result = subprocess.run(command, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                timeout=BROWSER_OPEN_SECONDS, check=False)
+        return result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def browser_code(registration, host, reconsent=False):
     state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
     callback = {}
 
     class Handler(http.server.BaseHTTPRequestHandler):
+        def setup(self):
+            self.request.settimeout(5)
+            super().setup()
+
         def log_message(self, *args):
             pass  # OAuth codes and tokens never enter logs
 
@@ -291,17 +351,35 @@ def browser_code(registration, host, reconsent=False):
             self.wfile.write(b"Return to Flash to see the sign-in result." if good
                              else b"Invalid sign-in callback.")
 
-    with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
+    class LocalServer(http.server.HTTPServer):
+        def handle_error(self, request, client_address):
+            pass  # Never print a callback request or its credentials.
+
+    with LocalServer(("127.0.0.1", 0), Handler) as server:
         redirect = f"http://127.0.0.1:{server.server_port}/auth/callback"
         server.timeout = 1
-        if not webbrowser.open(authorization(registration, host, state, nonce,
-                                             verifier, redirect, reconsent)):
-            raise DirectError("Cannot open the system browser. Use Flash on this computer.", 400)
-        end = time.monotonic() + 300
+        # Reauthorization works via account selection without identity hints.
+        # The exact same URL is safe to offer as a manual fallback: never
+        # put an ID/access/refresh token, email, or PKCE verifier in output.
+        public_registration = {"client_id": registration.get("client_id")}
+        url = authorization(public_registration, host, state, nonce,
+                            verifier, redirect, reconsent)
+        print("If the browser does not open, use this temporary link in a browser ON THIS COMPUTER:", flush=True)
+        print("Open this sign-in link: " + url, flush=True)
+        opened = open_browser(url)
+        if not opened:
+            print("Could not launch your default browser automatically. Open the link above manually.", flush=True)
+        print(f"Waiting for ChatGPT authorization (up to {AUTH_WAIT_SECONDS // 60} minutes).", flush=True)
+        end = time.monotonic() + AUTH_WAIT_SECONDS
+        progress = time.monotonic() + AUTH_PROGRESS_SECONDS
         while not callback and time.monotonic() < end:
             server.handle_request()
+            now = time.monotonic()
+            if not callback and now >= progress:
+                print(f"Still waiting for browser authorization ({max(0, int(end - now))} seconds left).", flush=True)
+                progress = now + AUTH_PROGRESS_SECONDS
     if not callback:
-        raise DirectError("ChatGPT sign-in timed out.", 408)
+        raise DirectError("ChatGPT sign-in timed out. The temporary link expired. Press Continue with ChatGPT to start again.", 408)
     if callback.get("error") or not callback.get("code"):
         raise DirectError("ChatGPT sign-in was declined or incomplete.", 401)
     previous = registration.get("client_id")
@@ -331,11 +409,12 @@ def token_fields(data, prior=None):
 def sign_in(name):
     host = host_id()
     folder = profile_dir(name)
-    with locked(folder):
+    with locked(folder, wait=0):
         path = folder / "connection.json"
         old = read(path)
         client, code, verifier, nonce, redirect = browser_code(
             old, host, bool(old.get("client_id") and USAGE_SCOPE not in old.get("scopes", [])))
+        print("Browser authorization received. Checking the selected ChatGPT account.", flush=True)
         if not old.get("client_id"):
             # Keep the registration if exchanging the one-time code fails.
             write(path, {"client_id": client, "host_id": host})
@@ -387,7 +466,7 @@ def access_token(name):
 
 def sign_out(name):
     folder = profile_dir(name)
-    with locked(folder):
+    with locked(folder, wait=0):
         path = folder / "connection.json"
         saved = read(path)
         confirmed = True

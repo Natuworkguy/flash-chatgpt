@@ -1,6 +1,5 @@
 """Explicit user actions for the direct ChatGPT-plan connection."""
 import sys
-import webbrowser
 import provider
 import siwc
 
@@ -8,8 +7,9 @@ def main():
     try:
         name = provider.account_name()
         if sys.argv[1:] == ["--usage"]:
-            webbrowser.open(siwc.USAGE_URL)
-            print("Manage Flash's app usage and credit limits in ChatGPT settings.", flush=True)
+            print("Manage Flash's app usage and credit limits in ChatGPT settings: " + siwc.USAGE_URL, flush=True)
+            if not siwc.open_browser(siwc.USAGE_URL):
+                print("Open the link above manually.", flush=True)
         elif sys.argv[1:] == ["--logout"]:
             confirmed = siwc.sign_out(name)
             print("Signed out of the selected direct ChatGPT connection." if confirmed else

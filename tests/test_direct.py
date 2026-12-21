@@ -225,7 +225,7 @@ def test_real_loopback_browser_callback_requires_state(local, monkeypatch):
                     attempted.append(exc.code)
         threading.Thread(target=hit, daemon=True).start()
         return True
-    monkeypatch.setattr(siwc.webbrowser,"open",launch)
+    monkeypatch.setattr(siwc,"open_browser",launch)
     client, code, verifier, nonce, redirect = siwc.browser_code({},siwc.host_id())
     assert client == "oaiapp_fixture" and code == "local-code"
     assert redirect.startswith("http://127.0.0.1:")
@@ -261,3 +261,84 @@ def test_picker_keeps_exact_selected_alias(local, monkeypatch, capsys, selected,
     login.list_accounts()
     matching = [line for line in capsys.readouterr().out.splitlines() if "(selected)" in line]
     assert matching == [current["label"] + " (selected)"]
+
+
+@pytest.mark.parametrize("outcome", ["success", "failure", "timeout"])
+def test_macos_browser_launch_is_explicit_and_bounded(monkeypatch, outcome):
+    from types import SimpleNamespace
+    calls = []
+    monkeypatch.setattr(siwc.sys, "platform", "darwin")
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        if outcome == "timeout":
+            raise siwc.subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        return SimpleNamespace(returncode=0 if outcome == "success" else 1)
+
+    monkeypatch.setattr(siwc.subprocess, "run", run)
+    url = siwc.AUTHORIZE + "?state=fixture"
+    assert siwc.open_browser(url) is (outcome == "success")
+    argv, kwargs = calls[0]
+    assert argv == ["/usr/bin/open", url]
+    assert kwargs["timeout"] == siwc.BROWSER_OPEN_SECONDS
+    assert kwargs["stdin"] == siwc.subprocess.DEVNULL
+    assert kwargs["stderr"] == siwc.subprocess.DEVNULL
+
+
+def test_manual_browser_fallback_never_prints_credentials(local, monkeypatch, capsys):
+    import threading
+    import urllib.request
+    seen = []
+
+    def launch(url):
+        seen.append(url)
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        redirect = query["redirect_uri"][0]
+
+        def hit():
+            callback = redirect + "?" + urllib.parse.urlencode({
+                "state":query["state"][0], "code":"manual-code"})
+            with urllib.request.urlopen(callback, timeout=5):
+                pass
+
+        # Simulate the user opening the printed fallback URL themselves.
+        threading.Thread(target=hit, daemon=True).start()
+        return False
+
+    monkeypatch.setattr(siwc, "open_browser", launch)
+    client, code, verifier, nonce, redirect = siwc.browser_code({
+        "client_id":"oaiapp_existing", "id_token":"PRIVATE-ID-TOKEN",
+        "access_token":"PRIVATE-ACCESS-TOKEN", "refresh_token":"PRIVATE-REFRESH-TOKEN",
+        "email":"private@example.invalid"}, siwc.host_id())
+    assert client == "oaiapp_existing" and code == "manual-code"
+    output = capsys.readouterr().out
+    assert seen[0] in output and "Open the link above manually" in output
+    assert "PRIVATE-" not in output and "private@example.invalid" not in output
+    assert verifier not in output and "manual-code" not in output
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(seen[0]).query)
+    assert query["state"] and query["code_challenge"] and query["nonce"]
+    assert not ({"id_token_hint","login_hint","code_verifier"} & query.keys())
+
+
+def test_concurrent_login_and_logout_fail_fast_without_touching_session(local, monkeypatch):
+    save("work", "work-token")
+    folder = siwc.profile_dir("work")
+    monkeypatch.setattr(siwc, "browser_code", lambda *a: pytest.fail("opened browser while locked"))
+    monkeypatch.setattr(siwc, "request", lambda *a, **k: pytest.fail("network while locked"))
+    with siwc.locked(folder):
+        for operation in (siwc.sign_out, siwc.sign_in):
+            start = time.monotonic()
+            with pytest.raises(siwc.DirectError, match="busy") as exc:
+                operation("work")
+            assert exc.value.status == 409
+            assert time.monotonic() - start < 1
+    assert siwc.access_token("work") == "work-token"
+
+
+def test_browser_timeout_reports_expired_link(local, monkeypatch, capsys):
+    monkeypatch.setattr(siwc, "open_browser", lambda url: False)
+    monkeypatch.setattr(siwc, "AUTH_WAIT_SECONDS", 0)
+    with pytest.raises(siwc.DirectError, match="temporary link expired") as exc:
+        siwc.browser_code({}, siwc.host_id())
+    assert exc.value.status == 408
+    assert siwc.AUTHORIZE in capsys.readouterr().out

@@ -23,7 +23,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 HERE = Path(os.environ.get("FLASH_EXTENSION_DIR") or Path(__file__).parent)
 CACHE = HERE / ".cache"
 MODELS_TTL = 600

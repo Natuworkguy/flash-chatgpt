@@ -23,6 +23,10 @@ computer running Flash, choose **ChatGPT plan (direct)** under Backend,
 choose an Account (or type a new name and save it), and click
 **Continue with ChatGPT**. OpenAI opens in that computer's browser to let
 you select an account/workspace and explicitly grant ChatGPT plan usage.
+If your browser does not open, the login button's output contains a temporary
+authorization link. Open it in a browser on the Flash computer within five
+minutes. A concurrent login or logout for that account reports that it is
+busy rather than waiting for the first attempt.
 No API key, Codex install, or separate registration is required.
 
 The signed-in connection is validated and saved separately under

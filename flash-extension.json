@@ -1,7 +1,7 @@
 {
   "name": "chatgpt",
   "description": "ChatGPT plan through the official direct Responses API or Codex",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "icon": "icon.svg",
   "providers": [
     {
@@ -60,7 +60,7 @@
         "./direct_login.py"
       ],
       "timeout": 600,
-      "help": "Official browser sign-in for the selected account. Eligible ChatGPT Plus/Pro plans only. No API key or Codex needed."
+      "help": "Official browser sign-in for the selected account. Eligible ChatGPT Plus/Pro plans only. No API key or Codex needed. If the browser does not open, open the temporary sign-in link from the output on the Flash computer."
     },
     {
       "id": "manage_usage",
