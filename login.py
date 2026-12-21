@@ -81,7 +81,7 @@ def list_accounts() -> int:
         from list_accounts import choices
         say("Saved accounts and connections:")
         for item in choices():
-            say(item["label"] + (" (selected)" if item["value"] == (active or "default") else ""))
+            say(item["label"] + (" (selected)" if item["value"] == provider.setting("account") else ""))
         return 0
     names = ["default"]
     root = provider.accounts_dir()

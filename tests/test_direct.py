@@ -244,3 +244,20 @@ def test_direct_stream_text_and_completed_usage(local, monkeypatch, capsys):
     a,b = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert a["message"]["content"]=="Hi" and a["done"] is False
     assert b["done"] and b["eval_count"]==2 and b["message"]["content"]==""
+
+
+@pytest.mark.parametrize("selected, canonical", [
+    ("", "default"), ("default", "default"), ("Default", "default"),
+    ("work", "work"), ("Work", "work"),
+])
+def test_picker_keeps_exact_selected_alias(local, monkeypatch, capsys, selected, canonical):
+    import login
+    save("work", "work-token")
+    monkeypatch.setenv("FLASH_SETTING_ACCOUNT", selected)
+    choices = list_accounts.choices()
+    current = next(item for item in choices if item["label"].startswith(canonical))
+    assert current["value"] == selected
+    assert sum(c["value"] == selected for c in choices) == 1
+    login.list_accounts()
+    matching = [line for line in capsys.readouterr().out.splitlines() if "(selected)" in line]
+    assert matching == [current["label"] + " (selected)"]

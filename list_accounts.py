@@ -27,7 +27,13 @@ def choices():
                 if not found.get("access_token"):
                     label += " (reconnect)"
                 names.setdefault(name, []).append(label)
-    return [{"value": name, "label": name + (" - " + ", ".join(modes) if modes else "")}
+    # Account names are case-insensitive, but the picker compares literal
+    # saved values. Keep the currently selected spelling (including the
+    # empty alias for the original default) to avoid showing it as missing.
+    active = provider.setting("account")
+    canonical = active.lower() or "default"
+    return [{"value": active if name == canonical else name,
+             "label": name + (" - " + ", ".join(modes) if modes else "")}
             for name, modes in sorted(names.items(), key=lambda i: (i[0] != "default", i[0]))]
 
 if __name__ == "__main__":
