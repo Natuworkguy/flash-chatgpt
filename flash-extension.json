@@ -1,7 +1,7 @@
 {
   "name": "chatgpt",
   "description": "ChatGPT plan through the official direct Responses API or Codex",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "icon": "icon.svg",
   "providers": [
     {
@@ -110,7 +110,8 @@
         "xhigh"
       ],
       "default": "model default",
-      "help": "Codex reasoning effort. Direct ChatGPT plan uses its selected model's default reasoning."
+      "help": "Codex reasoning effort. Direct ChatGPT plan uses its selected model's default reasoning.",
+      "hidden": true
     },
     {
       "id": "credits",
